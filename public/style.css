@@ -19,6 +19,9 @@
     --radius: 6px;
     --display: 'Bodoni Moda', Didot, 'Bodoni 72', Georgia, serif;
     --link: #3e5636;
+    /* aliases usados por componentes antigos (.link-row etc.) */
+    --card: var(--surface);
+    --border: var(--line);
     color-scheme: light;
     font-family: 'Jost', system-ui, sans-serif;
     font-size: 16px;
@@ -144,6 +147,18 @@ button:disabled { opacity: .6; cursor: wait; }
 .grid tbody tr:hover { background: var(--hover); }
 .grid .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .grid .c-check { width: 2.5rem; }
+/* A tabela pode ser mais larga que o container em telas menores. A coluna de ações fica presa à
+   direita para "Vender"/"Reservar" nunca sumirem; o resto rola dentro do .table-wrap.
+   Só no layout de tabela (>760px): no mobile as linhas viram cartões. */
+@media (min-width: 761px) {
+    .grid th:last-child, .grid td:last-child {
+        position: sticky; right: 0; background: var(--surface);
+        box-shadow: -8px 0 10px -10px rgba(0, 0, 0, .55);
+    }
+    .grid tbody tr:hover td:last-child { background: var(--hover); }
+    .grid tr.low td:last-child { background: var(--low); }
+    .grid tr.low:hover td:last-child { background: var(--low-hover); }
+}
 .grid .sub, .users .sub { display: block; color: var(--muted); font-size: .85rem; }
 .grid tr.low { background: var(--low); }
 .grid tr.low:hover { background: var(--low-hover); }

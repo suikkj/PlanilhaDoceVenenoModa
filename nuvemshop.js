@@ -484,9 +484,21 @@ module.exports = function nuvemshop(app, { supabase, check, route, auth, adminOn
     app.post('/api/cron/nuvemshop', route(async (req, res) => {
         if (!await cronOk(req)) return res.sendStatus(401);
         if (!cfg) return res.json({ skipped: 'sem configuração' });
-        const out = { webhooks: 'ok', pedidos: 0, cancelados: 0, produtos: 0, erros: [] };
+        const out = { webhooks: 'ok', webhooksRemovidos: 0, pedidos: 0, cancelados: 0, produtos: 0, erros: [] };
         try {
             const hooks = await ns('/webhooks');
+            // Depois de mudar de conta/domínio, os webhooks antigos ficam apontando para um endereço morto.
+            // Remove só os de *.vercel.app que não são o host atual (não toca em domínio próprio).
+            const hostAtual = new URL(hookUrl).host;
+            for (const h of hooks) {
+                try {
+                    const u = new URL(h.url);
+                    if (u.host !== hostAtual && u.host.endsWith('.vercel.app') && u.pathname === '/api/nuvemshop/webhook') {
+                        await ns(`/webhooks/${h.id}`, { method: 'DELETE' });
+                        out.webhooksRemovidos++;
+                    }
+                } catch { /* URL fora do padrão: ignora */ }
+            }
             for (const event of EVENTS) if (!hooks.some(w => w.event === event && w.url === hookUrl)) {
                 await ns('/webhooks', { method: 'POST', body: { event, url: hookUrl } }); out.webhooks = 'recriados';
             }

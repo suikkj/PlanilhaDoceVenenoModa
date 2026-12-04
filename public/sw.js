@@ -1,7 +1,7 @@
 // Doce Veneno service worker.
 // Keeps the app's own files so it opens with weak or no internet. Stock data (/api) is never cached here:
 // the page keeps its own last copy and shows it as read-only, so a stale list is never mistaken for the real one.
-const CACHE = 'dv-shell-v1';
+const CACHE = 'dv-shell-v2';
 const SHELL = ['/', '/style.css', '/js/config.js', '/js/variants.js', '/js/app.js', '/manifest.webmanifest',
     '/imagens/Logo%20Site%203.png', '/icons/icon-192.png'];
 

@@ -33,3 +33,5 @@ __pycache__/
 
 # Sistema
 .DS_Store
+.vercel
+.env*

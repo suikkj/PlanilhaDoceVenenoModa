@@ -18,8 +18,17 @@ const adminEmails = (process.env.ADMIN_EMAILS || process.env.ADMIN_EMAIL || '').
 if (!jwtSecret) console.error('CRÍTICO: JWT_SECRET não definido. Login não vai funcionar.');
 // Links in emails always use this address, never the request's Host header (which a caller can forge).
 const APP_URL = (process.env.APP_URL || 'https://planilhadocevenenomoda.vercel.app').replace(/\/$/, '');
+// SMTP: se EMAIL_HOST existir, usa SMTP genérico (Brevo, Resend, Mailgun...). Senão, Gmail "service".
+// Gmail só aceita SMTP com senha de app (16 chars) — senha de conta é recusada com 535 desde 2022.
 const mailer = process.env.EMAIL_USER && process.env.EMAIL_PASS
-    ? nodemailer.createTransport({ service: process.env.EMAIL_SERVICE || 'gmail', auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS } })
+    ? (process.env.EMAIL_HOST
+        ? nodemailer.createTransport({
+            host: process.env.EMAIL_HOST,
+            port: Number(process.env.EMAIL_PORT) || 587,
+            secure: Number(process.env.EMAIL_PORT) === 465,
+            auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
+        })
+        : nodemailer.createTransport({ service: process.env.EMAIL_SERVICE || 'gmail', auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS } }))
     : null;
 // `to` is an address, or { to, bcc } for mass sends.
 const sendMail = (to, subject, text, attachments) =>
@@ -28,10 +37,42 @@ const sendMail = (to, subject, text, attachments) =>
 const pwTag = hash => crypto.createHash('sha256').update(String(hash)).digest('hex').slice(0, 16);
 
 const app = express();
+app.disable('x-powered-by');
+app.set('trust proxy', true); // na Vercel o IP real vem no X-Forwarded-For
 // rawBody is kept for the Nuvemshop webhook signature check.
 app.use(express.json({ verify: (req, res, buf) => { req.rawBody = buf; } }));
 
-const allowedOrigins = ['https://docevenenoestoque.vercel.app'];
+// --- Rate limit: barra o abuso que queima CPU (bcrypt no login/registro) ---
+// Memória por instância: não é garantia distribuída, mas cada instância passa a ter teto.
+// Se um dia precisar de garantia global, trocar por tabela no Supabase/Upstash.
+const buckets = new Map();
+const RL_MSG = 'Muitas tentativas. Aguarde alguns minutos e tente de novo.';
+function rateLimit({ windowMs, max, key = req => req.ip, message = RL_MSG }) {
+    return (req, res, next) => {
+        const now = Date.now();
+        const k = req.path + '|' + key(req);
+        let b = buckets.get(k);
+        if (!b || b.reset <= now) { b = { count: 0, reset: now + windowMs }; buckets.set(k, b); }
+        b.count++;
+        if (b.count > max) {
+            res.set('Retry-After', String(Math.ceil((b.reset - now) / 1000)));
+            return res.status(429).json({ message });
+        }
+        if (buckets.size > 5000) for (const [kk, vv] of buckets) if (vv.reset <= now) buckets.delete(kk);
+        next();
+    };
+}
+// 10 tentativas por IP a cada 5 min; e no máximo 5 por email+IP a cada 15 min.
+app.use('/api/auth/login',
+    rateLimit({ windowMs: 5 * 60e3, max: 10 }),
+    rateLimit({ windowMs: 15 * 60e3, max: 5, key: req => String(req.body?.email || '').toLowerCase() }));
+app.use('/api/auth/register', rateLimit({ windowMs: 60 * 60e3, max: 5 }));
+app.use('/api/auth/forgot', rateLimit({ windowMs: 60 * 60e3, max: 5 }));
+app.use('/api/auth/reset', rateLimit({ windowMs: 60 * 60e3, max: 10 }));
+
+
+const allowedOrigins = [process.env.APP_URL, 'https://docevenenoestoque.vercel.app', 'https://planilhadocevenenomoda.vercel.app']
+    .filter(Boolean).map(u => String(u).replace(/\/$/, ''));
 if (process.env.NODE_ENV !== 'production') {
     allowedOrigins.push('http://127.0.0.1:5500', 'http://localhost:5500', 'http://localhost:3000');
 }

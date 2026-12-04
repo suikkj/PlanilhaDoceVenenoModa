@@ -8,11 +8,44 @@
       "config": {
         "includeFiles": [
           "public/**"
-        ]
+        ],
+        "maxDuration": 30
       }
+    },
+    {
+      "src": "public/**",
+      "use": "@vercel/static"
     }
   ],
   "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "server.js"
+    },
+    {
+      "src": "/js/(.*)",
+      "dest": "/public/js/$1"
+    },
+    {
+      "src": "/icons/(.*)",
+      "dest": "/public/icons/$1"
+    },
+    {
+      "src": "/imagens/(.*)",
+      "dest": "/public/imagens/$1"
+    },
+    {
+      "src": "/img/(.*)",
+      "dest": "/public/img/$1"
+    },
+    {
+      "src": "/(style\\.css|sw\\.js|manifest\\.webmanifest|favicon\\.ico)$",
+      "dest": "/public/$1"
+    },
+    {
+      "src": "/",
+      "dest": "/public/index.html"
+    },
     {
       "src": "/(.*)",
       "dest": "server.js"
