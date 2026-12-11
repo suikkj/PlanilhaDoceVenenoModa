@@ -477,6 +477,49 @@ module.exports = function nuvemshop(app, { supabase, check, route, auth, adminOn
         res.json(out);
     }));
 
+    // --- Vitrine "Tendências" da home ---
+    // A seção da home mostra os 8 primeiros produtos da categoria TEND_CAT, na ordem da categoria.
+    // Aqui a categoria passa a refletir a planilha: primeiro o que entrou hoje, depois o mais recente.
+    const TEND_CAT = 41944853, TEND_MAX = 8;
+    async function tendenciasAlvo() {
+        const [produtos, pecas] = await Promise.all([
+            supabase.from('nuvemshop_produtos').select('nome, product_id').then(check),
+            supabase.from('pecas').select('nome, created_at').order('created_at', { ascending: false }).then(check),
+        ]);
+        const porNome = new Map(produtos.map(p => [norm(p.nome), String(p.product_id)]));
+        const hoje = spDate(), deHoje = [], recentes = [];
+        for (const p of pecas) {
+            const id = porNome.get(norm(p.nome));
+            if (!id || deHoje.includes(id) || recentes.includes(id)) continue;
+            (spDate(p.created_at) === hoje ? deHoje : recentes).push(id);
+        }
+        return [...deHoje, ...recentes].slice(0, TEND_MAX);
+    }
+    async function tendenciasAtuais() {
+        return (await ns(`/products?category_id=${TEND_CAT}&per_page=50&fields=id`)).map(r => String(r.id));
+    }
+    // Entra/sai da categoria sem tocar nas outras categorias do produto (a API espera [id, id, ...]).
+    async function naCategoria(id, entrar) {
+        const p = await ns(`/products/${id}`);
+        const cats = (p.categories || []).map(c => Number(c.id)).filter(c => entrar || c !== TEND_CAT);
+        if (entrar && !cats.includes(TEND_CAT)) cats.push(TEND_CAT);
+        await ns(`/products/${id}`, { method: 'PUT', body: { categories: cats } });
+    }
+    // A ordem da categoria é a ordem em que os produtos entram, então quando o conjunto muda ela é refeita.
+    async function syncTendencias({ dryRun = false } = {}) {
+        const [alvo, atuais] = await Promise.all([tendenciasAlvo(), tendenciasAtuais()]);
+        const mudou = alvo.length !== atuais.length || alvo.some((id, i) => id !== atuais[i]);
+        if (!mudou) return { mudou: false, total: alvo.length };
+        if (dryRun) return { mudou: true, alvo, atuais };
+        for (const id of atuais) await naCategoria(id, false);
+        for (const id of alvo) await naCategoria(id, true);
+        return { mudou: true, total: alvo.length };
+    }
+    app.post('/api/nuvemshop/tendencias', auth, adminOnly, route(async (req, res) => {
+        res.json(await syncTendencias({ dryRun: !!req.body?.dryRun }));
+    }));
+    let tendChecked = 0; // a checagem custa uma chamada na API; de 10 em 10 min basta
+
     // --- Scheduled run (Supabase pg_cron calls it every 2 minutes) ---
     // Keeps both sides in step without the buttons: re-registers the order webhooks if they vanished, picks up
     // paid/cancelled orders whose webhook never arrived, and syncs products changed outside the site
@@ -516,6 +559,11 @@ module.exports = function nuvemshop(app, { supabase, check, route, auth, adminOn
             await afterChange(fila.map(f => f.nome));
             await supabase.from('nuvemshop_fila').delete().in('nome', fila.map(f => f.nome)); // failures stay visible as product errors
             out.produtos = fila.length;
+        }
+        if (Date.now() - tendChecked > 10 * 60e3) { // vitrine de tendências, no máximo a cada 10 min
+            tendChecked = Date.now();
+            try { if ((await syncTendencias()).mudou) out.tendencias = 'atualizada'; }
+            catch (err) { out.erros.push(`tendencias: ${err.message}`); }
         }
         res.json(out);
     }));
