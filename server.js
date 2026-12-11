@@ -71,7 +71,9 @@ app.use('/api/auth/forgot', rateLimit({ windowMs: 60 * 60e3, max: 5 }));
 app.use('/api/auth/reset', rateLimit({ windowMs: 60 * 60e3, max: 10 }));
 
 
-const allowedOrigins = [process.env.APP_URL, 'https://docevenenoestoque.vercel.app', 'https://planilhadocevenenomoda.vercel.app']
+const allowedOrigins = [process.env.APP_URL, 'https://docevenenoestoque.vercel.app', 'https://planilhadocevenenomoda.vercel.app',
+    'https://www.docevenenomoda.com.br', 'https://docevenenomoda.com.br',
+    'https://docevenenomoda.lojavirtualnuvem.com.br']
     .filter(Boolean).map(u => String(u).replace(/\/$/, ''));
 if (process.env.NODE_ENV !== 'production') {
     allowedOrigins.push('http://127.0.0.1:5500', 'http://localhost:5500', 'http://localhost:3000');
@@ -395,6 +397,21 @@ const allPecas = async () => check(await supabase.from('pecas').select('*').orde
 app.get('/api/export', auth, route(async (req, res) => {
     res.set('Content-Type', 'text/csv; charset=utf-8');
     res.send(fullCsv(await allPecas()));
+}));
+
+// Peças criadas nos últimos 14 dias, para a loja marcar "Novidade" no card do produto.
+// Público e somente leitura: devolve ids de produto da Nuvemshop, nunca dados de estoque.
+const normKey = s => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+app.get('/api/novidades', route(async (req, res) => {
+    const desde = new Date(Date.now() - 14 * 864e5).toISOString();
+    const [novas, mapa] = await Promise.all([
+        supabase.from('pecas').select('nome').gte('created_at', desde).then(check),
+        supabase.from('nuvemshop_produtos').select('nome, product_id').then(check),
+    ]);
+    const nomes = new Set(novas.map(p => normKey(p.nome)));
+    const ids = [...new Set(mapa.filter(m => m.product_id && nomes.has(normKey(m.nome))).map(m => String(m.product_id)))];
+    res.set('Cache-Control', 'public, max-age=600, s-maxage=600');
+    res.json({ count: ids.length, ids });
 }));
 
 // Called by Vercel Cron (see vercel.json). Vercel sends "Authorization: Bearer <CRON_SECRET>".
