@@ -505,15 +505,17 @@ module.exports = function nuvemshop(app, { supabase, check, route, auth, adminOn
         if (entrar && !cats.includes(TEND_CAT)) cats.push(TEND_CAT);
         await ns(`/products/${id}`, { method: 'PUT', body: { categories: cats } });
     }
-    // A ordem da categoria é a ordem em que os produtos entram, então quando o conjunto muda ela é refeita.
+    // A API devolve os produtos da categoria por id e ignora a ordem de inserção, então comparamos
+    // apenas o conjunto (ordem é configuração da loja, não do código).
     async function syncTendencias({ dryRun = false } = {}) {
         const [alvo, atuais] = await Promise.all([tendenciasAlvo(), tendenciasAtuais()]);
-        const mudou = alvo.length !== atuais.length || alvo.some((id, i) => id !== atuais[i]);
-        if (!mudou) return { mudou: false, total: alvo.length };
-        if (dryRun) return { mudou: true, alvo, atuais };
-        for (const id of atuais) await naCategoria(id, false);
-        for (const id of alvo) await naCategoria(id, true);
-        return { mudou: true, total: alvo.length };
+        const sair = atuais.filter(id => !alvo.includes(id));
+        const entrar = alvo.filter(id => !atuais.includes(id));
+        if (!sair.length && !entrar.length) return { mudou: false, total: alvo.length };
+        if (dryRun) return { mudou: true, alvo, atuais, sair, entrar };
+        for (const id of sair) await naCategoria(id, false);
+        for (const id of entrar) await naCategoria(id, true);
+        return { mudou: true, total: alvo.length, sairam: sair.length, entraram: entrar.length };
     }
     app.post('/api/nuvemshop/tendencias', auth, adminOnly, route(async (req, res) => {
         res.json(await syncTendencias({ dryRun: !!req.body?.dryRun }));
