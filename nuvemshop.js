@@ -498,13 +498,21 @@ module.exports = function nuvemshop(app, { supabase, check, route, auth, adminOn
             if (!id || deHoje.includes(id) || recentes.includes(id)) continue;
             (spDate(p.created_at) === hoje ? deHoje : recentes).push(id);
         }
-        const alvo = [...deHoje, ...recentes].slice(0, TEND_MAX);
+        const todos = [...deHoje, ...recentes];
+        const alvo = todos.slice(0, TEND_MAX);
         for (const [sai, entra] of TEND_TROCAS) {
             const a = porNome.get(norm(sai)), b = porNome.get(norm(entra));
             const i = a ? alvo.indexOf(a) : -1;
             if (i < 0 || !b) continue;
             if (alvo.includes(b)) alvo.splice(i, 1); // o substituto já está na vitrine: só tira o outro
             else alvo[i] = b;                        // troca no mesmo lugar
+        }
+        // Uma troca que só tirou produto deixa a vitrine com menos de 8: completa com a próxima mais recente
+        // (sem re-adicionar o que a troca mandou sair).
+        const bloqueados = new Set(TEND_TROCAS.map(([sai]) => porNome.get(norm(sai))).filter(Boolean));
+        for (const id of todos) {
+            if (alvo.length >= TEND_MAX) break;
+            if (!alvo.includes(id) && !bloqueados.has(id)) alvo.push(id);
         }
         return alvo;
     }
