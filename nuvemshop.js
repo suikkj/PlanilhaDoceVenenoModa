@@ -481,6 +481,11 @@ module.exports = function nuvemshop(app, { supabase, check, route, auth, adminOn
     // A seção da home mostra os 8 primeiros produtos da categoria TEND_CAT, na ordem da categoria.
     // Aqui a categoria passa a refletir a planilha: primeiro o que entrou hoje, depois o mais recente.
     const TEND_CAT = 41944853, TEND_MAX = 8;
+    // Trocas manuais na vitrine: [sai, entra]. Aplicadas depois da lista automática (mais recentes),
+    // para uma edição sua não ser desfeita na próxima sincronização.
+    const TEND_TROCAS = [
+        ['macaquinho tomara que caia', 'short jeans com brilhos'],
+    ];
     async function tendenciasAlvo() {
         const [produtos, pecas] = await Promise.all([
             supabase.from('nuvemshop_produtos').select('nome, product_id').then(check),
@@ -493,7 +498,15 @@ module.exports = function nuvemshop(app, { supabase, check, route, auth, adminOn
             if (!id || deHoje.includes(id) || recentes.includes(id)) continue;
             (spDate(p.created_at) === hoje ? deHoje : recentes).push(id);
         }
-        return [...deHoje, ...recentes].slice(0, TEND_MAX);
+        const alvo = [...deHoje, ...recentes].slice(0, TEND_MAX);
+        for (const [sai, entra] of TEND_TROCAS) {
+            const a = porNome.get(norm(sai)), b = porNome.get(norm(entra));
+            const i = a ? alvo.indexOf(a) : -1;
+            if (i < 0 || !b) continue;
+            if (alvo.includes(b)) alvo.splice(i, 1); // o substituto já está na vitrine: só tira o outro
+            else alvo[i] = b;                        // troca no mesmo lugar
+        }
+        return alvo;
     }
     async function tendenciasAtuais() {
         return (await ns(`/products?category_id=${TEND_CAT}&per_page=50&fields=id`)).map(r => String(r.id));
